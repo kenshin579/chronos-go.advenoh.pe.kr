@@ -22,10 +22,80 @@ type Metrics interface {
 ```
 
 `TaskOutcome`은 `OutcomeSuccess`, `OutcomeRetry`, `OutcomeDeadLetter` 중
-하나입니다. 코어는 의존성 없는 상태를 유지하며 — 실제로 쓸 수 있는
-Prometheus 구현체(그리고 Grafana 대시보드)는 별도 모듈인
+하나입니다. `OutcomeDeadLetter`에는 핸들러에서 실패한 태스크만 들어갑니다. 워커가
+죽은 뒤 recoverer가 데드레터로 보낸 태스크는 핸들러까지 가지 못했으므로, 선택해서
+구현하는 두 번째 인터페이스로 따로 전달됩니다(v1.1.0+). `Metrics`에 넣은 값이 이
+인터페이스도 구현하면, 서버는 recoverer가 한 번 돌 때마다 큐별로 한 번씩 호출합니다.
+회수한 것이 없어도 `(0, 0)`으로 호출합니다.
+
+```go
+type RecoveryMetrics interface {
+	ObserveRecovered(queue string, recovered, deadLettered int)
+}
+```
+
+### 레시피: Prometheus
+
+코어에는 외부 의존성이 없고, Prometheus 구현체는 별도 모듈인
 [`contrib/prometheus`](https://github.com/kenshin579/chronos-go/tree/main/contrib/prometheus)에
-있습니다.
+있습니다(실험적 모듈, 버전도 따로 관리).
+
+```bash
+go get github.com/kenshin579/chronos-go/contrib/prometheus
+```
+
+collector 세 개를 등록합니다. `NewMetrics`는 스스로 등록하지 않으므로, 등록에
+실패했을 때 어떻게 할지는 여러분이 정합니다.
+
+```go
+reg := prometheus.NewRegistry()
+insp := chronos.NewInspector(rdb)
+
+metrics := chronosprom.NewMetrics()
+for _, c := range []prometheus.Collector{
+	metrics,                                // processed and recovered tasks
+	chronosprom.NewQueueCollector(insp),     // queue depth, paused queues
+	chronosprom.NewSchedulerCollector(insp), // schedules and the leader
+} {
+	if err := reg.Register(c); err != nil {
+		log.Printf("chronos metrics not registered: %v", err)
+	}
+}
+
+srv := chronos.NewServer(rdb, chronos.ServerConfig{
+	Queues:  map[string]int{"default": 1},
+	Metrics: metrics,
+})
+http.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
+```
+
+`chronosprom`은 `contrib/prometheus`의 import 별칭입니다.
+[네임스페이스](/ko/docs/namespaces/)를 쓴다면 collector에 `ns.NewInspector()`를
+넘기세요.
+
+스케줄러가 죽으면 큐가 비는데, 정상적으로 쉬고 있는 큐와 겉모습이 같습니다. 아래
+쿼리로 구분할 수 있습니다.
+
+| 알고 싶은 것 | PromQL |
+|---|---|
+| 작업마다 마지막 실행 후 얼마나 지났나? | `max by (kind) (time() - chronos_schedule_last_fired_timestamp_seconds)` |
+| 리더가 정확히 하나인가? | `count(max by (leader_id) (chronos_scheduler_leader))` |
+| 갱신이 끊긴 일정이 있나? | `max(chronos_schedule_stale) > 0` |
+| 계속 건너뛰는 작업이 있나? | `max by (id, kind) (increase(chronos_schedule_skipped_total[15m])) > 10` |
+| collector가 Redis를 읽고 있나? | `chronos_collector_up` |
+
+`chronos_task_duration_seconds`의 기본 버킷은 10초까지입니다. 몇 분씩 걸리는 배치
+작업이라면 버킷을 직접 지정하세요. 그러지 않으면 모든 퍼센타일이 10초에서 멈춥니다.
+
+```go
+chronosprom.NewMetrics(chronosprom.WithDurationBuckets(
+	[]float64{1, 5, 15, 30, 60, 120, 300, 600, 1800},
+))
+```
+
+전체 메트릭 목록은
+[모듈 README](https://github.com/kenshin579/chronos-go/tree/main/contrib/prometheus#metrics)에
+있습니다. 샘플 데이터로 먼저 보고 싶다면 라이브러리 저장소에 있는 스택을 띄우세요.
 
 ```bash
 cd contrib/prometheus/deploy && docker compose up --build
@@ -50,10 +120,15 @@ for _, q := range queues {
 `Archived`, `Completed`)와 `Paused` 플래그를 담은 `*QueueInfo`를
 반환합니다. `ListTasks(ctx, qname, state, limit)`은 `"scheduled"`,
 `"retry"`, `"archived"`, `"completed"` 중 하나의 상태에서 최대 `limit`개의
-태스크를 나열하며, 재시도 횟수, 마지막 에러, (체인/그룹의 경우)
-`ChainPending`/`GroupPending`을 담은 `*TaskInfo` 항목들을 반환합니다.
-`GetTask(ctx, qname, taskID)`는 태스크 하나의 전체 상세 정보를 가져옵니다.
+태스크를 나열하며, 재시도 횟수, 마지막 에러, (체인의 경우) `ChainPending`을
+담은 `*TaskInfo` 항목들을 반환합니다. `GetTask(ctx, qname, taskID)`는 태스크
+하나의 전체 상세 정보를 가져오며, 그룹 멤버라면 `GroupPending`도 채워 줍니다.
+`RunTask`와 `DeleteTask`는 저장된 태스크를 다시 실행하거나 지웁니다.
 `PauseQueue`/`ResumeQueue`/`PausedQueues`는 소비를 관리합니다.
+
+`SchedulerStatus(ctx)`는 현재 스케줄러 리더와 등록된 모든 일정을 반환합니다. 일정마다
+마지막 실행 시각, 건너뛴 횟수, 갱신이 끊겼는지가 들어 있습니다. 예제는
+[스케줄링](/ko/docs/scheduling/)에 있습니다.
 
 ### 레시피: `chronos` CLI
 
@@ -74,6 +149,24 @@ chronos [flags] task rm   <queue> <task-id>
 가지므로 — `--db`를 거부합니다. 보관된 성공 기록을 살펴보려면 `task ls
 default completed`를 사용하고, `task run <queue> <id>`는 데드레터된
 태스크(체인 링크나 그룹 멤버도 포함)를 다시 실행합니다.
+
+CLI에는 접두사 플래그가 없어 기본 접두사 `chronos`만 읽습니다. 네임스페이스를 쓰는
+앱이라면 그 [네임스페이스](/ko/docs/namespaces/)에서 만든 Inspector를 쓰세요.
+
+### 레시피: 웹 콘솔
+
+[`contrib/webui`](https://github.com/kenshin579/chronos-go/tree/main/contrib/webui)(실험적
+모듈)는 Inspector로 만든 브라우저 콘솔입니다. 큐 카드, 체인·그룹 보기, 일괄 재실행과
+삭제, 일시정지·재개, 리더와 일정 목록을 제공합니다. 라이브러리 저장소에서
+실행합니다.
+
+```bash
+cd contrib/webui && go run ./cmd/webui                 # standalone Redis
+go run ./cmd/webui --cluster --redis n1:7000           # Redis Cluster
+```
+
+`127.0.0.1:8080`에서 열리며 인증 기능이 없고, 태스크를 지우는 동작도 있습니다. 외부에
+공개하려면 먼저 인증하는 프록시 뒤에 두세요.
 
 ### 주의: 일시정지는 소비만 멈춥니다
 

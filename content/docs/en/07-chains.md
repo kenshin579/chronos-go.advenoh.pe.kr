@@ -67,7 +67,8 @@ that one link continues the whole chain from there.
 A few other constraints to keep in mind:
 
 - `WithTaskID` and `WithUnique` are rejected on chain links — the chain owns
-  task IDs internally, and unique-dedup isn't supported inside a chain.
+  task IDs internally, and unique-dedup isn't supported inside a chain. The
+  schedule-only `WithSkipIfStillRunning` and `WithMisfirePolicy` are rejected too.
 - Handlers must stay idempotent, as everywhere in chronos-go: a redelivered
   link can run its handler more than once, and if a predecessor is
   redelivered after its successor already finished (and wasn't retained),

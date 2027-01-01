@@ -42,6 +42,9 @@ chronos --cluster --redis node1:6379,node2:6379 queue ls
 - 전역 키(`chronos:queues`, 스케줄러 리더 락)는 싱글키 커맨드 또는
   싱글키 Lua 스크립트로만 접근하므로, 별도의 해시 태그 없이도
   클러스터에서 안전합니다.
+- 데이터베이스가 하나뿐이므로, 클러스터를 함께 쓰는 앱은 키 접두사를 나눠야
+  합니다. [Redis 하나를 여러 앱이 함께 쓰기](/ko/docs/namespaces/)를 참고하세요.
+  접두사를 바꿔도 큐가 놓이는 슬롯은 달라지지 않습니다.
 - Sentinel: `redis.NewFailoverClient`를 주입하는 것도 가능합니다 — 동일한
   `redis.UniversalClient` 인터페이스를 만족합니다 — 다만 Sentinel은 아직
   chronos-go의 테스트 매트릭스에 포함되어 있지 않습니다.
@@ -54,9 +57,11 @@ chronos --cluster --redis node1:6379,node2:6379 queue ls
 아니라 **라이브러리 저장소**에서 실행합니다.
 
 ```bash
-cd deploy/redis-cluster && docker compose up -d && cd ../..
+cd deploy/redis-cluster && docker compose up -d --wait && cd ../..
 make test-cluster
 ```
+
+라이브러리 CI도 모든 PR에서 같은 테스트를 돌립니다.
 
 전체 시그니처는
 [pkg.go.dev](https://pkg.go.dev/github.com/kenshin579/chronos-go)에

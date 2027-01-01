@@ -90,7 +90,8 @@ without any code in your handlers:
   its PEL idle time (`XCLAIM ... JUSTID`) and its `WithUnique` lock TTL every
   `HeartbeatInterval`. That's what keeps a genuinely long-running task from
   being reclaimed by the recoverer, and what keeps its uniqueness lock from
-  expiring mid-processing.
+  expiring mid-processing. The heartbeat only ever extends a lock: one with more
+  time left keeps it, so it still covers a later retry backoff (v1.3.0+).
 - **Janitor** — runs on `JanitorInterval` and trims dead-lettered (archived)
   tasks and retained-completed tasks (`WithRetention`) once they age out or a
   queue's `MaxArchived` / `MaxCompleted` cap is exceeded, so Redis memory
@@ -106,6 +107,17 @@ srv := chronos.NewServer(rdb, chronos.ServerConfig{
 `HeartbeatInterval` must stay shorter than `RecoverMinIdle` so an
 actively-processing task is never reclaimed out from under its own worker.
 
+### When Redis loses its data
+
+If Redis restarts without persistence, is flushed, or fails over to a replica that
+lacks the consumer group, a running server recreates the group within about a
+second and keeps consuming (v1.5.1+). It logs one warning per queue:
+`chronos: consumer group was missing; recreated it`. Before v1.5.1 the queue stayed
+stopped until the server was restarted, while `Enqueue` kept succeeding.
+
+Tasks that were only in the lost data are gone. If just the group was lost, entries
+still in the stream are delivered again, so a task that was running may run twice.
+
 ### Gotcha: idempotency, and panics are retryable
 
 At-least-once delivery means a handler can run twice for the same task — a
@@ -116,6 +128,10 @@ etc.). Separately, a `panic` inside a handler is recovered by the server and
 treated the same as a returned `error` — it consumes a retry attempt rather
 than crashing the whole server, so a panicking handler still needs
 `WithMaxRetry` or `SkipRetry` to actually stop retrying.
+
+A scheduled job with `WithSkipIfStillRunning` retries under a stricter rule: only
+while the retry can start before the next trigger. See
+[Scheduling](/docs/scheduling/).
 
 Full signatures are on
 [pkg.go.dev](https://pkg.go.dev/github.com/kenshin579/chronos-go).

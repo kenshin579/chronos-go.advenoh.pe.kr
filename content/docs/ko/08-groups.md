@@ -20,7 +20,8 @@ info, err := chronos.NewGroup().
 ```
 
 `Add`는 각자의 태스크 옵션을 가진 멤버를 하나 추가합니다. 멤버들은 어떤
-큐에서든 동시에 실행됩니다. `OnComplete`은 콜백을 설정하며, 이 콜백은
+큐에서든 동시에 실행됩니다. 멤버에는 `WithTaskID`, `WithUnique`,
+`WithDeadLetterDiscard`와 일정 전용 옵션을 쓸 수 없습니다(에러 반환). `OnComplete`은 콜백을 설정하며, 이 콜백은
 자신의 레코드가 존재하는 동안 정확히 한 번만 enqueue됩니다 — 멱등적으로
 추적되므로 at-least-once 재전달이 콜백을 두 번 실행시킬 수 없습니다.
 `Enqueue`는 모든 멤버를 미리 검증하고, 어떤 멤버든 enqueue하기 전에 그룹의

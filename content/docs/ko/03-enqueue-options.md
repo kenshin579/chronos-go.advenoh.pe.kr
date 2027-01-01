@@ -67,7 +67,7 @@ chronos.Enqueue(ctx, client, EmailArgs{UserID: "u1", Body: "hi"},
 `(kind + payload)` 기준으로 태스크를 중복 제거합니다 — 동일한 태스크가 파이프라인
 어딘가(대기, 재시도, 예약)에 있는 동안 다시 큐에 넣으면 `ErrDuplicateTask`가
 반환됩니다. `ttl`은 주로 워커가 아직 갱신하지 않는 대기 시간 동안의 락을
-제한하므로, 예상되는 총 대기 시간보다 넉넉하게 설정하세요. 지연 태스크의 경우 락
+제한하므로, 재시도 백오프까지 포함해 예상되는 총 대기 시간보다 넉넉하게 설정하세요. 지연 태스크의 경우 락
 TTL이 지연 시간을 포함하도록 자동으로 연장됩니다.
 
 ### 소진 시 폐기: `WithDeadLetterDiscard`
@@ -97,9 +97,19 @@ chronos.Enqueue(ctx, client, EmailArgs{UserID: "u1", Body: "hi"},
 
 ### 주의: 모든 옵션이 모든 곳에서 동작하지는 않습니다
 
-`WithUnique`와 `WithTaskID`는 태스크가 [체인](/ko/docs/chains/)의 한 단계로
-enqueue될 때는 거부됩니다 — 이유는 해당 문서를 참고하세요. 그리고 `WithUnique`
-락은 단순히 발사 후 잊는 TTL이 아닙니다 — 워커가 태스크를 집어 든 순간부터 처리가
+효과가 없는 옵션을 넘기면 조용히 무시하지 않고 에러를 반환합니다(일정과 일정 전용
+옵션 두 가지는 v1.3.0+).
+
+| 옵션 | `Enqueue` | [체인](/ko/docs/chains/) 링크 | [그룹](/ko/docs/groups/) 멤버 | [일정](/ko/docs/scheduling/) |
+|---|---|---|---|---|
+| `WithQueue`, `WithMaxRetry`, `WithRetention` | ✓ | ✓ | ✓ | ✓ |
+| `WithProcessIn` | ✓ | ✓ | ✓ (최대 7일) | 거부 |
+| `WithProcessAt` | ✓ | 첫 링크만 | ✓ (최대 7일, `ThenGroup`에서는 거부) | 거부 |
+| `WithDeadLetterDiscard` | ✓ | 마지막 링크만 | 거부 | ✓ |
+| `WithUnique`, `WithTaskID` | ✓ | 거부 | 거부 | 거부 |
+| `WithSkipIfStillRunning`, `WithMisfirePolicy` | 거부 | 거부 | 거부 | ✓ |
+
+그리고 `WithUnique` 락은 단순히 발사 후 잊는 TTL이 아닙니다 — 워커가 태스크를 집어 든 순간부터 처리가
 끝날 때까지 서버의 heartbeat가 락을 계속 갱신하며, 이 부분은
 [재시도와 신뢰성](/ko/docs/retries-and-reliability/)에서 다룹니다. 전체 옵션과
 기본값은 [pkg.go.dev](https://pkg.go.dev/github.com/kenshin579/chronos-go)에

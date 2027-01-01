@@ -89,7 +89,9 @@ func (h *EmailHandler) Handle(ctx context.Context, task *chronos.Task[EmailArgs]
 - **Heartbeat** — 태스크가 실제로 처리되는 동안 서버는 `HeartbeatInterval`마다
   PEL의 idle 시간(`XCLAIM ... JUSTID`)과 `WithUnique` 락의 TTL을 갱신합니다.
   이 덕분에 실제로 오래 걸리는 태스크가 recoverer에 의해 회수되는 일이
-  없고, 처리 도중에 고유성 락이 만료되는 일도 없습니다.
+  없고, 처리 도중에 고유성 락이 만료되는 일도 없습니다. heartbeat는 락을
+  늘리기만 합니다. 남은 시간이 더 긴 락은 그대로 두므로, 이후의 재시도
+  백오프 동안에도 락이 유지됩니다(v1.3.0+).
 - **Janitor** — `JanitorInterval`마다 실행되어, 데드레터(아카이브)된
   태스크와 보관 중인 완료 태스크(`WithRetention`)가 만료되거나 큐의
   `MaxArchived` / `MaxCompleted` 상한을 넘으면 제거해 Redis 메모리 사용량을
@@ -106,6 +108,17 @@ srv := chronos.NewServer(rdb, chronos.ServerConfig{
 실제로 처리 중인 태스크가 자신을 처리하는 워커 밑에서 회수되는 일이
 없습니다.
 
+### Redis가 데이터를 잃었을 때
+
+Redis가 영속화 없이 재시작되거나, 데이터가 flush되거나, 컨슈머 그룹이 없는
+replica로 페일오버되면, 실행 중인 서버가 약 1초 안에 그룹을 다시 만들고 계속
+소비합니다(v1.5.1+). 이때 큐마다 경고 로그가 한 번 남습니다:
+`chronos: consumer group was missing; recreated it`. v1.5.1 전에는 서버를 재시작할
+때까지 큐가 멈춰 있었고, 그동안에도 `Enqueue`는 계속 성공했습니다.
+
+사라진 데이터에만 있던 태스크는 되살릴 수 없습니다. 그룹만 사라졌다면 스트림에 남은
+항목이 다시 전달되므로, 실행 중이던 태스크가 두 번 실행될 수 있습니다.
+
 ### 주의: 멱등성이 필요하고, panic도 재시도 대상입니다
 
 At-least-once 전달이라는 것은 같은 태스크에 대해 핸들러가 두 번 실행될 수
@@ -116,6 +129,9 @@ check-then-act 등). 별개로, 핸들러 안에서 발생한 `panic`은 서버�
 반환된 `error`와 동일하게 취급합니다 — 서버 전체를 죽이는 대신 재시도 한
 번을 소모하므로, panic을 일으키는 핸들러도 실제로 재시도를 멈추게 하려면
 `WithMaxRetry`나 `SkipRetry`가 필요합니다.
+
+`WithSkipIfStillRunning`을 붙인 일정은 재시도 규칙이 더 엄격합니다. 다음 트리거 전에
+시작할 수 있을 때만 재시도합니다. [스케줄링](/ko/docs/scheduling/)을 참고하세요.
 
 전체 시그니처는
 [pkg.go.dev](https://pkg.go.dev/github.com/kenshin579/chronos-go)에

@@ -21,10 +21,79 @@ type Metrics interface {
 ```
 
 `TaskOutcome` is one of `OutcomeSuccess`, `OutcomeRetry`, or
-`OutcomeDeadLetter`. The core stays dependency-free — a ready Prometheus
-implementation (plus a Grafana dashboard) lives in the separate
+`OutcomeDeadLetter`. `OutcomeDeadLetter` covers only tasks that failed in a handler.
+A task the recoverer dead-letters after a worker crash never reached a handler, so
+it is reported through an optional second interface (v1.1.0+). If your `Metrics`
+value also implements it, the server calls it once per queue on every recoverer
+sweep, `(0, 0)` included:
+
+```go
+type RecoveryMetrics interface {
+	ObserveRecovered(queue string, recovered, deadLettered int)
+}
+```
+
+### Recipe: Prometheus
+
+The core stays dependency-free; the Prometheus implementation is a separate module,
 [`contrib/prometheus`](https://github.com/kenshin579/chronos-go/tree/main/contrib/prometheus)
-module:
+(experimental, versioned on its own):
+
+```bash
+go get github.com/kenshin579/chronos-go/contrib/prometheus
+```
+
+Register three collectors. `NewMetrics` does not register itself, so you decide what
+happens when registration fails:
+
+```go
+reg := prometheus.NewRegistry()
+insp := chronos.NewInspector(rdb)
+
+metrics := chronosprom.NewMetrics()
+for _, c := range []prometheus.Collector{
+	metrics,                                // processed and recovered tasks
+	chronosprom.NewQueueCollector(insp),     // queue depth, paused queues
+	chronosprom.NewSchedulerCollector(insp), // schedules and the leader
+} {
+	if err := reg.Register(c); err != nil {
+		log.Printf("chronos metrics not registered: %v", err)
+	}
+}
+
+srv := chronos.NewServer(rdb, chronos.ServerConfig{
+	Queues:  map[string]int{"default": 1},
+	Metrics: metrics,
+})
+http.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
+```
+
+`chronosprom` is the import alias for `contrib/prometheus`. If you use a
+[namespace](/docs/namespaces/), pass `ns.NewInspector()` to the collectors.
+
+A dead scheduler leaves an empty queue, which looks the same as a healthy idle one.
+These queries tell them apart:
+
+| Question | PromQL |
+|---|---|
+| How long since each job last fired? | `max by (kind) (time() - chronos_schedule_last_fired_timestamp_seconds)` |
+| Is there exactly one leader? | `count(max by (leader_id) (chronos_scheduler_leader))` |
+| Has any schedule stopped being refreshed? | `max(chronos_schedule_stale) > 0` |
+| Which jobs keep skipping runs? | `max by (id, kind) (increase(chronos_schedule_skipped_total[15m])) > 10` |
+| Can the collector read Redis? | `chronos_collector_up` |
+
+`chronos_task_duration_seconds` uses buckets up to 10s by default. For batch jobs
+that run for minutes, pass your own, or every percentile flattens at 10s:
+
+```go
+chronosprom.NewMetrics(chronosprom.WithDurationBuckets(
+	[]float64{1, 5, 15, 30, 60, 120, 300, 600, 1800},
+))
+```
+
+The full metric list is in the
+[module README](https://github.com/kenshin579/chronos-go/tree/main/contrib/prometheus#metrics).
+To try it with sample data, run the bundled stack from the library repo:
 
 ```bash
 cd contrib/prometheus/deploy && docker compose up --build
@@ -49,10 +118,15 @@ for _, q := range queues {
 `Active`, `Scheduled`, `Retry`, `Archived`, `Completed`) and its `Paused`
 flag. `ListTasks(ctx, qname, state, limit)` lists up to `limit` tasks in one
 of `"scheduled"`, `"retry"`, `"archived"`, `"completed"`, returning
-`*TaskInfo` entries with retry counts, the last error, and (for chains/groups)
-`ChainPending`/`GroupPending`. `GetTask(ctx, qname, taskID)` fetches one
-task's full detail. `PauseQueue`/`ResumeQueue`/`PausedQueues` administer
+`*TaskInfo` entries with retry counts, the last error, and (for chains)
+`ChainPending`. `GetTask(ctx, qname, taskID)` fetches one task's full detail,
+including `GroupPending` for a group member. `RunTask` and `DeleteTask` re-run or
+remove a stored task. `PauseQueue`/`ResumeQueue`/`PausedQueues` administer
 consumption.
+
+`SchedulerStatus(ctx)` returns the current scheduler leader and every registered
+schedule with its last-fired time, skipped count and whether it has gone stale.
+[Scheduling](/docs/scheduling/) has an example.
 
 ### Recipe: the `chronos` CLI
 
@@ -73,6 +147,25 @@ comma-separated seed nodes via `--redis` and — since Redis Cluster has only
 database 0 — rejects `--db`. `task ls default completed` is how you inspect
 retained successes, and `task run <queue> <id>` re-runs a dead-lettered
 task (a chain link or group member included).
+
+The CLI has no prefix flag and reads only the default `chronos` prefix. For a
+namespaced application, use the Inspector from its
+[namespace](/docs/namespaces/).
+
+### Recipe: the web console
+
+[`contrib/webui`](https://github.com/kenshin579/chronos-go/tree/main/contrib/webui)
+(experimental) is a browser console built on the Inspector: queue cards, chain and
+group views, bulk re-run and delete, pause/resume, and the schedule list with its
+leader. From the library repo:
+
+```bash
+cd contrib/webui && go run ./cmd/webui                 # standalone Redis
+go run ./cmd/webui --cluster --redis n1:7000           # Redis Cluster
+```
+
+It listens on `127.0.0.1:8080` and has no authentication, and its actions can delete
+tasks. Put it behind an authenticating proxy before you expose it.
 
 ### Gotcha: pausing only stops consumption
 

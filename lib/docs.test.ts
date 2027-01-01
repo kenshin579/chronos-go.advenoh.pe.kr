@@ -11,14 +11,14 @@ import {
 const EXPECTED_SLUGS = [
   'getting-started', 'tasks-and-handlers', 'enqueue-options', 'queues-and-priority',
   'retries-and-reliability', 'scheduling', 'chains', 'groups', 'observability',
-  'redis-cluster', 'performance', 'how-it-works', 'migrating-from-asynq',
+  'redis-cluster', 'namespaces', 'performance', 'how-it-works', 'migrating-from-asynq',
 ];
 
 describe('parity & slugs', () => {
   it('en and ko file sets match', () => {
     expect(() => assertLangParity()).not.toThrow();
   });
-  it('has all 13 slugs in both languages', () => {
+  it('has all 14 slugs in both languages', () => {
     expect([...listSlugs('en')].sort()).toEqual([...EXPECTED_SLUGS].sort());
     expect([...listSlugs('ko')].sort()).toEqual([...EXPECTED_SLUGS].sort());
   });
@@ -37,10 +37,10 @@ describe('metadata', () => {
 });
 
 describe('getDocsNav', () => {
-  it('returns the 5 groups in GROUPS order with all 13 docs', () => {
+  it('returns the 5 groups in GROUPS order with all 14 docs', () => {
     const nav = getDocsNav('en');
     expect(nav.map((g) => g.group)).toEqual([...GROUPS]);
-    expect(nav.reduce((n, g) => n + g.items.length, 0)).toBe(13);
+    expect(nav.reduce((n, g) => n + g.items.length, 0)).toBe(14);
     // items within a group are ordered by filename order
     for (const g of nav) {
       const orders = g.items.map((i) => i.order);
