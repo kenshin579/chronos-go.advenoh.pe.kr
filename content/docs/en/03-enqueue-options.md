@@ -67,8 +67,8 @@ chronos.Enqueue(ctx, client, EmailArgs{UserID: "u1", Body: "hi"},
 Deduplicates tasks by `(kind + payload)`: while a matching task is anywhere in the
 pipeline (pending, retrying, scheduled), enqueueing another returns `ErrDuplicateTask`.
 `ttl` mainly bounds the lock for time spent waiting with no worker renewing it — set it
-comfortably above the expected total waiting time; for a delayed task the lock TTL is
-automatically extended to cover the delay.
+comfortably above the expected total waiting time, retry backoff included; for a delayed
+task the lock TTL is automatically extended to cover the delay.
 
 ### Discard on exhaustion: `WithDeadLetterDiscard`
 
@@ -97,10 +97,20 @@ bounds the worst case.
 
 ### Gotcha: not every option works everywhere
 
-`WithUnique` and `WithTaskID` are rejected when a task is enqueued as a step inside a
-[chain](/docs/chains/) — see that doc for why. And a `WithUnique` lock isn't just a
-fire-and-forget TTL: once a worker picks the task up, the server's heartbeat renews the
-lock for as long as processing takes, a detail covered in
-[Retries & reliability](/docs/retries-and-reliability/). Full option and default
-values are documented on
+An option that would have no effect is rejected with an error instead of being
+ignored (v1.3.0+ for schedules and the two schedule-only options):
+
+| Option | `Enqueue` | [Chain](/docs/chains/) link | [Group](/docs/groups/) member | [Schedule](/docs/scheduling/) |
+|---|---|---|---|---|
+| `WithQueue`, `WithMaxRetry`, `WithRetention` | ✓ | ✓ | ✓ | ✓ |
+| `WithProcessIn` | ✓ | ✓ | ✓ (up to 7 days) | rejected |
+| `WithProcessAt` | ✓ | first link only | ✓ (up to 7 days; not in `ThenGroup`) | rejected |
+| `WithDeadLetterDiscard` | ✓ | last link only | rejected | ✓ |
+| `WithUnique`, `WithTaskID` | ✓ | rejected | rejected | rejected |
+| `WithSkipIfStillRunning`, `WithMisfirePolicy` | rejected | rejected | rejected | ✓ |
+
+And a `WithUnique` lock isn't just a fire-and-forget TTL: once a worker picks the task
+up, the server's heartbeat renews the lock for as long as processing takes, a detail
+covered in [Retries & reliability](/docs/retries-and-reliability/). Full option and
+default values are documented on
 [pkg.go.dev](https://pkg.go.dev/github.com/kenshin579/chronos-go).

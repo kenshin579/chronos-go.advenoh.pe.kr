@@ -79,6 +79,16 @@ suite found and fixed in earlier runs — see
 on GitHub; results here are a snapshot and can drift as both libraries
 evolve.
 
+### Pickup delay on an idle server
+
+The tables above measure a saturated server and predate v1.4.0. That release
+changed how an idle server waits for work, and left throughput unchanged. An idle
+server now picks up a new task with a p99 of 2–13ms in every queue layout measured.
+Before, it waited on one queue at a time, and with two or three queues the p99 was
+about a second. See
+[Queues & priority](/docs/queues-and-priority/) for the connections this uses, and
+[Scheduling](/docs/scheduling/) for how punctual sub-second jobs are.
+
 ### Recipe: reproducing the numbers
 
 `make bench` (from the library repo) runs the full matrix — enqueue, then

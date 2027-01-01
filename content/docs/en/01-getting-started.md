@@ -85,6 +85,10 @@ process alive (as `select {}` does above) for as long as you want it consuming w
 and call `srv.Shutdown(context.Background())` to drain in-flight tasks and stop
 cleanly.
 
+If another chronos-go application uses the same Redis database, give each one its own
+[namespace](/docs/namespaces/) from the start. Otherwise they share queues and the
+scheduler's leader lock.
+
 You can tune what gets picked up and how, right at enqueue time:
 
 ```go

@@ -20,7 +20,8 @@ info, err := chronos.NewGroup().
 ```
 
 `Add` appends a member with its own per-task options; members run on any
-queue concurrently. `OnComplete` sets the callback, enqueued exactly once
+queue concurrently. `WithTaskID`, `WithUnique`, `WithDeadLetterDiscard` and the
+schedule-only options are rejected for members. `OnComplete` sets the callback, enqueued exactly once
 while its record exists — idempotent tracking means an at-least-once
 redelivery can't double-fire it. `Enqueue` validates every member up front
 and creates the group's pending-member record before enqueueing any of

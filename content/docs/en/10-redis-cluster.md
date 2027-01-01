@@ -39,6 +39,9 @@ chronos --cluster --redis node1:6379,node2:6379 queue ls
 - The global keys (`chronos:queues`, the scheduler leader lock) are accessed
   with single-key commands or single-key Lua scripts only, so they are
   cluster-safe without needing a hash tag of their own.
+- Since there is only one database, applications that share a cluster need
+  separate key prefixes. See [Sharing a Redis database](/docs/namespaces/). A
+  prefix does not change which slot a queue lands on.
 - Sentinel: injecting a `redis.NewFailoverClient` works too — it satisfies
   the same `redis.UniversalClient` interface — but Sentinel is not part of
   chronos-go's tested matrix yet.
@@ -50,9 +53,11 @@ integration suite (every Lua script and command pattern runs on cluster at
 least once). From the **library repo** (not this docs site):
 
 ```bash
-cd deploy/redis-cluster && docker compose up -d && cd ../..
+cd deploy/redis-cluster && docker compose up -d --wait && cd ../..
 make test-cluster
 ```
+
+The library's CI runs the same suite on every pull request.
 
 Full signatures are on
 [pkg.go.dev](https://pkg.go.dev/github.com/kenshin579/chronos-go).

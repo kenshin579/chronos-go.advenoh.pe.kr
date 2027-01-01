@@ -22,6 +22,7 @@ description: "asynq 개념을 chronos-go로 매핑하고 핸들러·스케줄러
 | `asynq.Client.Enqueue` | `chronos.Enqueue[T](ctx, client, args, opts...)` |
 | 앱이 직접 `asynq.Scheduler`가 하나만 실행되도록 보장해야 함 | `chronos.Scheduler` — 내장 리더 선출, 모든 인스턴스에서 안전 |
 | 고유 락: TTL만 있어 처리 도중 만료될 수 있음 | 고유 락: 태스크가 처리되는 동안 heartbeat가 계속 갱신 |
+| 실행이 겹치지 않도록 주기 작업에 붙인 `asynq.Unique` | `chronos.WithSkipIfStillRunning()` (일정에 `WithUnique`를 쓰면 거부) |
 
 ### 레시피: 이전(asynq)과 이후(chronos-go)
 
@@ -167,6 +168,10 @@ asynq에서 주기 작업을 돌리려면 어딘가에서 `asynq.Scheduler`를 �
 등록해 두면 그중 하나만 실제로 실행됩니다 — asynq가 여러분에게 맡겼던
 조정을 내장 리더 선출과 결정적인 중복 제거 키가 대신 처리합니다(그 메커니즘은
 [동작 원리](/ko/docs/how-it-works/) 참고).
+
+오래 걸린 실행이 다음 실행과 겹치지 않도록 주기 작업에 `asynq.Unique`를 붙여 썼다면,
+대신 `WithSkipIfStillRunning()`을 쓰세요. 이전 실행이 끝나지 않았으면 트리거를
+건너뛰며, TTL을 짐작해서 정할 필요가 없습니다.
 
 ### 주의: payload 직렬화와 락 갱신 방식이 다릅니다
 

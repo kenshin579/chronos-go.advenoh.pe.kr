@@ -590,6 +590,13 @@ body {
   display: none;
 }
 @media (max-width: 860px) {
+  /* A wide table scrolls inside itself instead of widening the page, and
+     narrow Korean columns break between words, not letters. */
+  .mi-prose table {
+    display: block;
+    overflow-x: auto;
+    word-break: keep-all;
+  }
   .mi-docs {
     display: block;
   }

@@ -48,6 +48,22 @@ With `StrictPriority: true`, higher-weight queues are always drained first — a
 lower-weight queue runs only while every higher-weight queue is empty. Ties
 are broken by queue name for determinism.
 
+### How fast an idle server picks up a task
+
+An idle server picks up a new task on any of its queues within milliseconds,
+whatever the weights (v1.4.0+). Earlier versions waited on one queue at a time, so
+a task in another queue could wait up to a second.
+
+For this the server runs one watcher per queue, and each watcher holds a Redis
+connection while the server is idle. Count them when you size Redis connections:
+a server with five queues holds five extra connections. They use a small pool of
+their own, built from your client's options, and show up in `CLIENT LIST` as
+`chronos-watch`. Hooks you added to your client do not see them.
+
+With a client whose options can't be copied (a `redis.Ring` or a custom wrapper),
+the watchers share your pool instead. Keep its `PoolSize` well above the number
+of queues.
+
 ### Recipe: pause and resume a queue
 
 ```go

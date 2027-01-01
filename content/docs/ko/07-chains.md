@@ -68,7 +68,8 @@ chronos.AddHandlerR(mux, func(ctx context.Context, task *chronos.Task[ThumbnailA
 
 - `WithTaskID`와 `WithUnique`는 체인 링크에서는 거부됩니다 — 체인이 내부적으로
   태스크 ID를 직접 관리하며, 체인 안에서는 unique 중복 제거가 지원되지
-  않습니다.
+  않습니다. 일정 전용 옵션인 `WithSkipIfStillRunning`과 `WithMisfirePolicy`도
+  거부됩니다.
 - chronos-go 어디서나 그렇듯 핸들러는 멱등이어야 합니다 — 재전달된 링크는
   핸들러를 두 번 이상 실행할 수 있고, 이전 링크가 자신의 다음 링크가 이미
   끝난(그리고 보관되지 않은) 뒤에 재전달되면 다음 링크가 다시 만들어질 수

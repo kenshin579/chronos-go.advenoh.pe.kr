@@ -26,12 +26,17 @@ flowchart LR
 
 ### The immediate path: Stream + consumer group
 
-Each queue is one Redis Stream with one consumer group. A worker calls
-`XREADGROUP` (blocking) to pull the next message, runs your handler against
-it, and on success issues `XACK` + `XDEL` to mark it done and remove it. While
-a worker holds a message it hasn't acked yet, that message sits in the
-consumer group's pending entries list (PEL) — Redis's own record of "this
-message was handed out but not yet confirmed done."
+Each queue is one Redis Stream with one consumer group. The server's fetch loop
+claims messages in batches with a non-blocking `XREADGROUP`, sized to the number of
+free workers. A worker runs your handler, and on success issues `XACK` + `XDEL` to
+mark the message done and remove it. While a worker holds a message it hasn't acked
+yet, that message sits in the consumer group's pending entries list (PEL) — Redis's
+own record of "this message was handed out but not yet confirmed done."
+
+When every queue is empty, one watcher per queue blocks on `XREAD`, which sees new
+entries but claims nothing, and wakes the fetch loop as soon as its stream gets one.
+The fetch loop is still the only place that claims tasks, so weights and
+`StrictPriority` apply as usual. The watchers stop reading while the server is busy.
 
 ### The time-based path: ZSETs + forwarder
 
@@ -39,7 +44,7 @@ A task that isn't ready for the Stream yet — because it was enqueued with
 `WithProcessIn`/`WithProcessAt`, because it failed and is waiting out a retry
 backoff, because it exhausted its retries and was archived, or because it
 succeeded and is being kept around under `WithRetention` — lives in a ZSET
-instead, scored by run-at, retry-at, died-at, or completion time depending on
+instead, scored by run-at, retry-at, died-at, or retention expiry depending on
 which set it's in. None of that is visible to a worker doing `XREADGROUP`.
 
 The forwarder is what closes that gap: it periodically scans the delayed and
@@ -66,6 +71,15 @@ long-running task's PEL entry fresh so the recoverer doesn't mistake "still
 working" for "crashed" — run automatically once you call
 `srv.Start(ctx, mux)`, alongside the fetch loop that does the actual
 `XREADGROUP`s. There's nothing extra to wire up.
+
+### The scheduler
+
+A `Scheduler` is separate from the server. Every instance can run one, and a Redis
+lock picks a single leader. The leader sleeps until the earliest next trigger (at
+most a second), then enqueues it onto the Stream like any other task, under a dedup
+key of the form `<schedule>:<trigger-unix-ms>`. If two instances briefly both believe
+they lead, they build the same key and the second enqueue does nothing. See
+[Scheduling](/docs/scheduling/).
 
 ### Delivery semantics: at-least-once
 

@@ -22,6 +22,7 @@ survives long-running work instead of just a TTL.
 | `asynq.Client.Enqueue` | `chronos.Enqueue[T](ctx, client, args, opts...)` |
 | App must ensure only one `asynq.Scheduler` runs | `chronos.Scheduler` — built-in leader election, safe on every instance |
 | Unique lock: TTL only, can expire mid-processing | Unique lock: heartbeat-renewed for as long as the task is being worked |
+| `asynq.Unique` on a periodic task, to keep runs from overlapping | `chronos.WithSkipIfStillRunning()` (`WithUnique` is rejected on a schedule) |
 
 ### Recipe: before (asynq) and after (chronos-go)
 
@@ -167,6 +168,10 @@ schedulers as a separate deployment, by hand. With `chronos.Scheduler`
 instance and only one of them actually fires at a time — the built-in leader
 election and deterministic dedup key handle the coordination that asynq
 leaves to you (see [How it works](/docs/how-it-works/) for the mechanism).
+
+If you put `asynq.Unique` on a periodic task so that a slow run doesn't overlap the
+next one, use `WithSkipIfStillRunning()` instead. It skips a trigger while the
+previous run is unfinished, and there is no TTL to guess.
 
 ### Gotcha: payload serialization and lock renewal work differently
 
