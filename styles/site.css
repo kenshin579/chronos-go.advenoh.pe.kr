@@ -522,6 +522,18 @@ body {
 .mi-prose p {
   margin: 14px 0;
 }
+/* Section titles: "###" in content/docs renders as h2 (lib/docs.ts shifts
+   headings up one level). "article" keeps this off the docs index page. */
+article.mi-prose h2 {
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 40px 0 12px;
+  word-break: keep-all;
+}
+article.mi-prose h2 code {
+  font-size: 0.88em;
+}
 .mi-prose h3 {
   font-size: 18px;
   font-weight: 700;
