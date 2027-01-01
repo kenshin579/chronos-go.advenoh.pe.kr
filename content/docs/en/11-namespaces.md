@@ -47,11 +47,23 @@ A prefix works the same on standalone Redis and on
 [Redis Cluster](/docs/redis-cluster/). Separate logical databases (`SELECT 1`) also
 keep applications apart on standalone Redis, but a cluster has only database 0.
 
-### Gotcha: the CLI and the standalone web console read only the default prefix
+### Recipe: look at one application's queues
 
-The `chronos` CLI and the `contrib/webui` command have no prefix flag, so they do
-not see the queues of a namespaced application. Use the Inspector from the
-namespace instead. The web console also runs as a handler in your own server:
+The `chronos` CLI and the `contrib/webui` command show one application at a time.
+Name it with `--prefix` (v1.6.0+):
+
+```bash
+chronos --prefix myapp queue ls
+cd contrib/webui && go run ./cmd/webui --prefix myapp   # from the library repo
+```
+
+Without the flag they read the default `chronos` prefix, and a prefix that no
+application uses shows no queues rather than an error. So if a queue you expect is
+missing, check the prefix first. CLI flags go before the command;
+`chronos queue pause default --prefix myapp` is rejected.
+
+In your own code, use the Inspector from the namespace. The web console also runs
+as a handler in your own server:
 
 ```go
 http.ListenAndServe("127.0.0.1:8081", webui.Handler(ns.NewInspector()))

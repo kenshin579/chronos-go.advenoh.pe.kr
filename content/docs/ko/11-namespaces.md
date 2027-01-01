@@ -45,11 +45,23 @@ insp := ns.NewInspector()
 단일 Redis라면 논리 데이터베이스를 나눠도(`SELECT 1`) 앱이 분리되지만, 클러스터에는
 데이터베이스 0만 있습니다.
 
-### 주의: CLI와 단독 실행 웹 콘솔은 기본 접두사만 읽습니다
+### 레시피: 앱 하나의 큐 보기
 
-`chronos` CLI와 `contrib/webui` 명령에는 접두사 플래그가 없어서, 네임스페이스를 쓰는
-앱의 큐가 보이지 않습니다. 네임스페이스에서 만든 Inspector를 쓰세요. 웹 콘솔은 직접
-만든 서버에 핸들러로 붙일 수도 있습니다.
+`chronos` CLI와 `contrib/webui` 명령은 한 번에 앱 하나만 보여 줍니다. 어느 앱을 볼지는
+`--prefix`(v1.6.0+)로 지정합니다.
+
+```bash
+chronos --prefix myapp queue ls
+cd contrib/webui && go run ./cmd/webui --prefix myapp   # from the library repo
+```
+
+플래그를 빼면 기본 접두사 `chronos`를 읽습니다. 아무 앱도 쓰지 않는 접두사를 넣으면
+에러 없이 큐가 하나도 나오지 않으니, 있어야 할 큐가 안 보이면 접두사부터 확인하세요.
+CLI 플래그는 명령 앞에 씁니다. `chronos queue pause default --prefix myapp`처럼 뒤에
+쓰면 에러가 납니다.
+
+코드에서는 네임스페이스에서 만든 Inspector를 쓰세요. 웹 콘솔은 직접 만든 서버에
+핸들러로 붙일 수도 있습니다.
 
 ```go
 http.ListenAndServe("127.0.0.1:8081", webui.Handler(ns.NewInspector()))
