@@ -137,6 +137,7 @@ CLI는 터미널을 위해 Inspector를 감싸는 도구입니다.
 ```bash
 chronos [--redis addr] [--db n] queue ls                       # standalone (default)
 chronos --cluster --redis n1:7000,n2:7001 queue ls             # Redis Cluster
+chronos --prefix myapp queue ls                                # an app using NewNamespace(rdb, "myapp")
 chronos [flags] queue pause  <queue>                            # stop consumption (~1s); unknown names are accepted and stay paused until resume
 chronos [flags] queue resume <queue>
 chronos [flags] task ls   <queue> <scheduled|retry|archived|completed>
@@ -150,8 +151,9 @@ chronos [flags] task rm   <queue> <task-id>
 default completed`를 사용하고, `task run <queue> <id>`는 데드레터된
 태스크(체인 링크나 그룹 멤버도 포함)를 다시 실행합니다.
 
-CLI에는 접두사 플래그가 없어 기본 접두사 `chronos`만 읽습니다. 네임스페이스를 쓰는
-앱이라면 그 [네임스페이스](/ko/docs/namespaces/)에서 만든 Inspector를 쓰세요.
+[네임스페이스](/ko/docs/namespaces/)를 쓰는 앱을 볼 때는 `--prefix`(v1.6.0+)로 그 앱의
+접두사를 지정합니다. 기본값은 `chronos`입니다. 플래그는 명령 앞에 쓰세요.
+`queue pause low --prefix myapp`처럼 뒤에 쓰면 에러가 납니다.
 
 ### 레시피: 웹 콘솔
 
@@ -163,6 +165,7 @@ CLI에는 접두사 플래그가 없어 기본 접두사 `chronos`만 읽습니�
 ```bash
 cd contrib/webui && go run ./cmd/webui                 # standalone Redis
 go run ./cmd/webui --cluster --redis n1:7000           # Redis Cluster
+go run ./cmd/webui --prefix myapp                      # an app using NewNamespace(rdb, "myapp")
 ```
 
 `127.0.0.1:8080`에서 열리며 인증 기능이 없고, 태스크를 지우는 동작도 있습니다. 외부에

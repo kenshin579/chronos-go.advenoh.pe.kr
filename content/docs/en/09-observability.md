@@ -135,6 +135,7 @@ The CLI wraps the Inspector for the terminal:
 ```bash
 chronos [--redis addr] [--db n] queue ls                       # standalone (default)
 chronos --cluster --redis n1:7000,n2:7001 queue ls             # Redis Cluster
+chronos --prefix myapp queue ls                                # an app using NewNamespace(rdb, "myapp")
 chronos [flags] queue pause  <queue>                            # stop consumption (~1s); unknown names are accepted and stay paused until resume
 chronos [flags] queue resume <queue>
 chronos [flags] task ls   <queue> <scheduled|retry|archived|completed>
@@ -148,9 +149,9 @@ database 0 — rejects `--db`. `task ls default completed` is how you inspect
 retained successes, and `task run <queue> <id>` re-runs a dead-lettered
 task (a chain link or group member included).
 
-The CLI has no prefix flag and reads only the default `chronos` prefix. For a
-namespaced application, use the Inspector from its
-[namespace](/docs/namespaces/).
+`--prefix` (v1.6.0+) names the application to read when it uses a
+[namespace](/docs/namespaces/); the default is `chronos`. Put flags before the
+command: `queue pause low --prefix myapp` is rejected.
 
 ### Recipe: the web console
 
@@ -162,6 +163,7 @@ leader. From the library repo:
 ```bash
 cd contrib/webui && go run ./cmd/webui                 # standalone Redis
 go run ./cmd/webui --cluster --redis n1:7000           # Redis Cluster
+go run ./cmd/webui --prefix myapp                      # an app using NewNamespace(rdb, "myapp")
 ```
 
 It listens on `127.0.0.1:8080` and has no authentication, and its actions can delete
